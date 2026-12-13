@@ -31,6 +31,11 @@ pipeline {
 
 		// Deployment stack names (comma-separated)
 		DEPLOY_STACK_NAMES = 'wp1,wp2,wp3'
+
+		// The job's own Komodo key: a Username with password credential in the job's folder (API key and secret of a
+		// non-admin Komodo service user jenkins-<repository> that may only Execute the stacks above). A site made from
+		// this template names its own: komodo-deploy-<repository>.
+		KOMODO_CREDENTIALS_ID = 'komodo-deploy-WP-template'
 	}
 
 	stages {
@@ -112,36 +117,23 @@ pipeline {
 							echo 'Deploying the new Docker image to the server...'
 						}
 
-						// load komodo_deploy_api_key and komodo_deploy_api_secret
-						withCredentials([
-							string(credentialsId: 'komodo_deploy_api_key', variable: 'API_KEY'),
-							string(credentialsId: 'komodo_deploy_api_secret', variable: 'API_SECRET')
-						]) {
-							script {
+						script {
+							// Get the list of stack names from the environment variable and split it into an array
+							def stackNames = env.DEPLOY_STACK_NAMES.split(',')
 
-								// Get the list of stack names from the environment variable and split it into an array
-								def stackNames = env.DEPLOY_STACK_NAMES.split(',')
-
-								// Prepare parallel deployment stages for each stack
-								def parallelStages = [:]
-								for (int i = 0; i < stackNames.size(); i++) {
-									def stackName = stackNames[i].trim()
-									parallelStages["Deploy to ${stackName}"] = {
-										// Set the DEPLOY_STACK_NAME environment variable for this deployment
-										withEnv(["DEPLOY_STACK_NAME=${stackName}"]) {
-											script {
-												deployKomodoStack(
-													apiKey: env.API_KEY,
-													apiSecret: env.API_SECRET,
-													deployStackName: env.DEPLOY_STACK_NAME
-												)
-											}
-										}
-									};
-								}
-
-								parallel parallelStages;
+							// Prepare parallel deployment stages for each stack; deployKomodoStack binds the job's key itself
+							def parallelStages = [:]
+							for (int i = 0; i < stackNames.size(); i++) {
+								def stackName = stackNames[i].trim()
+								parallelStages["Deploy to ${stackName}"] = {
+									deployKomodoStack(
+										credentialsId: env.KOMODO_CREDENTIALS_ID,
+										deployStackName: stackName
+									)
+								};
 							}
+
+							parallel parallelStages;
 						}
 						script {
 							echo 'Deployment completed successfully.'
